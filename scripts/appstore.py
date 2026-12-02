@@ -26,7 +26,7 @@ spec = importlib.util.spec_from_file_location("tf", ROOT / "testflight.py")
 tf = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tf)  # type: ignore[union-attr]
 
-VERSION = "1.2.2"
+VERSION = "1.3.0"
 # Approved versions go out by themselves, as Truffle's do (2026-11-27: "push and make a release", "dont wait on me").
 RELEASE_TYPE = "AFTER_APPROVAL"
 LOCALE = "en-US"
@@ -63,8 +63,11 @@ Source code: github.com/vanities/mango
 
 Supported formats: CBZ, EPUB, PDF, and folders of JPEG, PNG, WebP, HEIC, GIF or TIFF images. CBR/RAR archives are not supported.""",
     "keywords": "cbz,pdf,ebook,light novel,nas,smb,manhwa,manhua,webtoon,rtl,books,library,folders,ipad",
-    "whatsNew": """Fixed a folder added from Files (On My iPad, or another app's storage) becoming unreadable after Mango was closed and reopened. Thanks to the reader who tracked it down and sent the fix.
-If a folder you added earlier stopped working, remove it and add it again once.""",
+    "whatsNew": """Adding a NAS share is easier: Choose Share and Folder… lists your NAS's shares and folders, so you no longer need to know a share's name or type a path. Shares that only allow guests work now too; leave Username and Password empty.
+When a connection fails, Mango now tells you why: a share that doesn't exist, a refused login, or a NAS it couldn't reach.
+Page turns are quicker: a tap on the edge turns the page right away, and two quick taps turn two pages. With Tap edges to turn on, double-tap the middle of a page to zoom.
+Mango keeps your page when you rotate your device, and by default a zoomed page now follows your finger in every book.
+Thanks again to the reader who sent these changes.""",
     "copyright": "2026 AM2 LLC",
     "supportUrl": f"{SITE}/support",
     "marketingUrl": SITE,
