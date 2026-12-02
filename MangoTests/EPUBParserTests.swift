@@ -333,20 +333,56 @@ final class PanAxesTests: XCTestCase {
         XCTAssertEqual(offset.height, 40, "up and down moves the page")
     }
 
-    func testTheDefaultIsSidewaysViewDownwardsPage() {
-        XCTAssertEqual(PanAxes.standard.horizontal, .movesView)
+    func testTheDefaultFollowsTheFingerOnBothAxes() {
+        XCTAssertEqual(PanAxes.standard.horizontal, .movesPage)
         XCTAssertEqual(PanAxes.standard.vertical, .movesPage)
     }
 
     /// Dragging continues from wherever the last drag left off.
     func testOffsetAccumulates() {
         let offset = PanAxes.standard.offset(from: committed, translation: CGSize(width: 5, height: 5))
-        XCTAssertEqual(offset.width, 10 - 5)
+        XCTAssertEqual(offset.width, 10 + 5)
         XCTAssertEqual(offset.height, 20 + 5)
     }
 
     func testNoTranslationLeavesTheOffsetAlone() {
         let offset = PanAxes.standard.offset(from: committed, translation: .zero)
         XCTAssertEqual(offset, committed)
+    }
+
+    /// A flipped layout direction renders an x offset on the other side, while a drag reports the
+    /// same translation either way, so the horizontal sign has to be handed over in the mirrored
+    /// space. Without that, the same drag right panned opposite in manga and in a western comic —
+    /// this pins that both directions now move the page the same way.
+    func testTheSameDragPansTheSameWayWhicheverWayTheBookReads() {
+        let drag = CGSize(width: 30, height: 0)
+        func onScreen(_ axes: PanAxes, _ direction: ReadingDirection) -> CGFloat {
+            let handed = axes.offset(from: .zero, translation: drag, direction: direction)
+            return axes.mirror(for: direction) * handed.width
+        }
+        let view = PanAxes(horizontal: .movesView, vertical: .movesPage)
+        XCTAssertEqual(onScreen(view, .leftToRight), -30, "moves the view: against the finger")
+        XCTAssertEqual(onScreen(view, .rightToLeft), -30, "the mirror is cancelled, so manga agrees")
+        XCTAssertEqual(onScreen(.standard, .leftToRight), 30, "the default follows the finger")
+        XCTAssertEqual(onScreen(.standard, .rightToLeft), 30)
+    }
+
+    /// The other choice, in both directions: the page follows the finger.
+    func testMovesPageFollowsTheFingerInBothDirections() {
+        let drag = CGSize(width: 30, height: 0)
+        let axes = PanAxes(horizontal: .movesPage, vertical: .movesPage)
+        func onScreen(_ direction: ReadingDirection) -> CGFloat {
+            let handed = axes.offset(from: .zero, translation: drag, direction: direction)
+            return axes.mirror(for: direction) * handed.width
+        }
+        XCTAssertEqual(onScreen(.leftToRight), 30)
+        XCTAssertEqual(onScreen(.rightToLeft), 30)
+    }
+
+    /// Only the horizontal axis is mirrored, so dragging up and down is unaffected either way.
+    func testVerticalPanIsNotMirrored() {
+        let drag = CGSize(width: 0, height: 40)
+        XCTAssertEqual(PanAxes.standard.offset(from: .zero, translation: drag, direction: .rightToLeft).height, 40)
+        XCTAssertEqual(PanAxes.standard.offset(from: .zero, translation: drag, direction: .leftToRight).height, 40)
     }
 }

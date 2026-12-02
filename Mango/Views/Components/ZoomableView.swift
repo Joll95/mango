@@ -29,6 +29,10 @@ struct ZoomableView<Content: View>: View {
     @Binding var retainedZoom: PageZoom
     @ViewBuilder var content: () -> Content
 
+    /// The pager flips this for manga, which mirrors an x offset but not a drag's translation;
+    /// `PanAxes` cancels the mirror.
+    @Environment(\.layoutDirection) private var layoutDirection
+
     @State private var scale: CGFloat = 1
     @State private var committedScale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -96,9 +100,16 @@ struct ZoomableView<Content: View>: View {
     private func pan(in size: CGSize) -> some Gesture {
         DragGesture()
             .onChanged { value in
-                offset = clamp(panAxes.offset(from: committedOffset, translation: value.translation), in: size)
+                offset = clamp(panAxes.offset(from: committedOffset,
+                                             translation: value.translation,
+                                             direction: readingDirection),
+                               in: size)
             }
             .onEnded { _ in committedOffset = offset }
+    }
+
+    private var readingDirection: ReadingDirection {
+        layoutDirection == .rightToLeft ? .rightToLeft : .leftToRight
     }
 
     /// Keeps the page from being dragged off screen entirely.

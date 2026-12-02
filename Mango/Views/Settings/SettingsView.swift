@@ -36,7 +36,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Panning a zoomed page")
                 } footer: {
-                    Text("Moves the view: drag right and you see what's off to the right, like panning a map. Moves the page: it follows your finger, like sliding a photo. The two axes can differ — sideways often wants one and up-down the other.")
+                    Text("Moves the page: the page follows your finger, like scrolling anywhere on iPad and iPhone. Moves the view: inverted — the page moves the other way, so dragging right shows what's off to the right. The two axes can differ.")
                 }
 
                 Section {
