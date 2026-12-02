@@ -17,6 +17,11 @@ struct PagedReader: View {
 
     @State private var scrollPosition: Int?
     @State private var isZoomed = false
+    @State private var taps = PageTaps()
+    /// A middle tap waiting to see whether it's half of a double tap.
+    @State private var pendingTap: Task<Void, Never>?
+    /// Bumped by each double tap; the page on screen answers it.
+    @State private var zoomToggles = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let space = "mango.pager"
@@ -47,15 +52,8 @@ struct PagedReader: View {
             .scrollDisabled(isZoomed)
             .environment(\.layoutDirection, engine.direction == .rightToLeft ? .rightToLeft : .leftToRight)
             // A hit-testable overlay on top of the pager would eat the swipe before the scroll
-            // view sees it. A simultaneous spatial tap reads the same position without taking
-            // the gesture away.
-            .simultaneousGesture(
-                SpatialTapGesture(count: 2, coordinateSpace: .named(Self.space))
-                    .exclusively(before: SpatialTapGesture(coordinateSpace: .named(Self.space)))
-                    .onEnded { value in
-                        if case .second(let tap) = value { handleTap(atX: tap.location.x, width: geometry.size.width) }
-                    }
-            )
+            // view sees it; a recognizer on the pager itself is settled against the scroll.
+            .gesture(PageTapGesture(space: Self.space) { handleTap(at: $0, width: geometry.size.width) })
         }
         // Artwork and tap regions use the same full reader viewport. Native vertical
         // toolbars can retain a horizontal safe-area inset after their chrome is hidden;
@@ -63,6 +61,7 @@ struct PagedReader: View {
         .ignoresSafeArea(.container, edges: .horizontal)
         .coordinateSpace(.named(Self.space))
         .onAppear { scrollPosition = engine.groupIndex }
+        .onDisappear { pendingTap?.cancel() }
         // Two-way: the slider and tap-to-turn drive the scroll view, and scrolling drives the
         // engine. Both sides check before writing so they can't ping-pong.
         .onChange(of: engine.groupIndex) { _, new in
@@ -87,7 +86,8 @@ struct PagedReader: View {
     @ViewBuilder
     private func spread(_ group: [Int], active: Bool) -> some View {
         ZoomableView(resetToken: group, panAxes: panAxes, isZoomed: $isZoomed,
-                     active: active, locksZoom: engine.locksZoom, retainedZoom: $engine.retainedZoom) {
+                     active: active, locksZoom: engine.locksZoom, retainedZoom: $engine.retainedZoom,
+                     zoomToggles: zoomToggles) {
             if group.count == 1 {
                 PageImageView(index: group[0], engine: engine, fit: fit)
             } else {
@@ -127,23 +127,24 @@ struct PagedReader: View {
         }
     }
 
-    /// Outer quarters turn the page, the middle half toggles the chrome. Measured in screen
-    /// space — the coordinate space is named outside the flipped environment, so x is always
-    /// "distance from the left edge of the device" — and "forward" then follows the reading
-    /// direction. Weighted towards the middle: a mis-tap should show the controls, not
-    /// silently lose your place. Locked zoom keeps edge taps available; other zoomed taps show controls.
-    private func handleTap(atX x: CGFloat, width: CGFloat) {
-        guard !isZoomed || engine.locksZoom else { engine.toggleControls(); return }
-        guard tapToTurn, width > 0 else {
-            engine.toggleControls()
-            return
-        }
-        let edge = width * 0.25
-        let towardsTheEnd = (x < edge) == (engine.direction == .rightToLeft)
-        if x < edge || x > width - edge {
-            if towardsTheEnd { engine.advance() } else { engine.retreat() }
-        } else {
-            engine.toggleControls()
+    /// Outer quarters turn the page, the middle half toggles the chrome, or zooms on a double tap.
+    /// Measured in screen space — the coordinate space is named outside the flipped environment,
+    /// so x is always "distance from the left edge of the device" — and "forward" then follows the
+    /// reading direction. Locked zoom keeps edge taps available; other zoomed taps show controls.
+    private func handleTap(at location: CGPoint, width: CGFloat) {
+        pendingTap?.cancel()
+        let edgesTurn = tapToTurn && (!isZoomed || engine.locksZoom)
+        switch taps.tap(at: location, time: ProcessInfo.processInfo.systemUptime, width: width, edgesTurn: edgesTurn) {
+        case .turn(let towardsLeft):
+            engine.turn(towardsLeft: towardsLeft)
+        case .zoom:
+            zoomToggles += 1
+        case .awaitSecondTap:
+            pendingTap = Task {
+                try? await Task.sleep(for: .seconds(PageTaps.doubleTapInterval))
+                guard !Task.isCancelled else { return }
+                engine.toggleControls()
+            }
         }
     }
 }

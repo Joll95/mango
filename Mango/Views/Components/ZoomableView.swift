@@ -27,6 +27,9 @@ struct ZoomableView<Content: View>: View {
     var active: Bool
     var locksZoom: Bool
     @Binding var retainedZoom: PageZoom
+    /// Changes when the reader double-taps. The pager decides what a double tap is, because only
+    /// it knows which taps turn the page.
+    var zoomToggles: Int
     @ViewBuilder var content: () -> Content
 
     /// The pager flips this for manga, which mirrors an x offset but not a drag's translation;
@@ -50,10 +53,10 @@ struct ZoomableView<Content: View>: View {
                 .contentShape(.rect)
                 .simultaneousGesture(magnification)
                 .simultaneousGesture(scale > Self.zoomThreshold ? pan(in: geometry.size) : nil)
-                .onTapGesture(count: 2) { toggleZoom() }
                 .animation(.snappy(duration: 0.2), value: scale)
                 .animation(.snappy(duration: 0.2), value: offset)
                 .onAppear { restore(in: geometry.size) }
+                .onChange(of: zoomToggles) { if active { toggleZoom() } }
                 .onChange(of: active) { _, _ in restore(in: geometry.size) }
                 .onChange(of: locksZoom) { _, locked in
                     guard active else { return }

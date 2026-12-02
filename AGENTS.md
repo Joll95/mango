@@ -164,6 +164,10 @@ SpringBoard's and runningboardd's lines are.
 - Reading order is always page order. Right-to-left is done by flipping `layoutDirection` on the
   pager, never by reversing the page array — progress, prefetch and the slider stay in one
   coordinate system.
+- **A page's taps are `PageTapRecognizer`'s, never a simultaneous SwiftUI tap.** That one also
+  fired for short quick swipes, so swiping back on the forward edge went back and forward again;
+  and paired with a double tap it held every page turn for 350 ms. Edge taps now act on touch-up;
+  only the middle waits for a double tap (`PageTaps`, `PageTapsTests`).
 - `SpreadLayout` pairs pages like a printed book: cover alone, then 1-2, 3-4. A page wider than
   it is tall is a real double-page spread and takes the screen to itself, which re-syncs the
   pairing after it.
