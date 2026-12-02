@@ -39,6 +39,16 @@ actor PageLoader {
     private var thumbnails: [Int: CGImage] = [:]
     private var thumbnailOrder: [Int] = []
     private let thumbnailCapacity = 120
+    /// Cells the grid has asked for and not been answered yet: one entry per page, with everyone
+    /// waiting on the read that page already has underway. Plus the grid's few open reads, and the
+    /// cells queued behind them.
+    private var thumbnailReads: [Int: [CheckedContinuation<CGImage?, Never>]] = [:]
+    private var thumbnailSlotsInUse = 0
+    private var thumbnailSlotWaiters: [CheckedContinuation<Void, Never>] = []
+    /// How many grid cells may be read at once. A thumbnail is a whole page read, and
+    /// `SMB2Manager` serialises its own I/O on one queue, so an unbounded flick leaves the page
+    /// you tapped waiting behind every cell it scrolled past.
+    nonisolated static let maxConcurrentThumbnailReads = 3
     /// Pages that turned out to be wider than they are tall — a double-page spread that should
     /// be shown on its own rather than paired with a neighbour.
     private(set) var widePages: Set<Int> = []
@@ -162,24 +172,82 @@ actor PageLoader {
     // MARK: Thumbnails
 
     /// A small copy of a page for the page grid. On a NAS this reads the page, so the grid asks
-    /// only for the cells on screen.
+    /// only for the cells on screen — and a flick must not put a read on the connection for every
+    /// cell it scrolled past, because the connection serialises its own I/O and the page you then
+    /// tapped waits behind cells that are long gone. Cells that scroll away are cancelled by
+    /// SwiftUI, so a cancelled cell reads nothing at all; that check has to live here, in the
+    /// cell's own task, since a task started from the loader would not inherit it. A read already
+    /// underway is never abandoned (libsmb2 can't be stopped mid-chunk), and a second ask for the
+    /// same page joins the first rather than reading it again.
     func thumbnail(at index: Int) async -> CGImage? {
         if let hit = thumbnails[index] { return hit }
-        let image: CGImage?
-        if await archive.knownPageSize(at: index) != nil {
-            image = try? await archive.page(at: index, maxPixel: ImageDecoder.thumbnailPixels)
-        } else {
-            var data = peeked[index]
-            if data == nil { data = try? await archive.pageData(at: index) }
-            image = data.flatMap(ImageDecoder.thumbnail(from:))
+        if Task.isCancelled { return nil }
+
+        if let underway = thumbnailReads[index] {
+            // The grid's own prefetch and a tap can ask for the same page at the same moment.
+            let image = await withCheckedContinuation { (continuation: CheckedContinuation<CGImage?, Never>) in
+                thumbnailReads[index] = underway + [continuation]
+            }
+            return Task.isCancelled ? nil : image
         }
-        guard let image else { return nil }
+
+        thumbnailReads[index] = []
+        await reserveThumbnailSlot()
+        defer { releaseThumbnailSlot() }
+        // Scrolled away while it queued — unless the cell came back meanwhile and joined this
+        // read. It asks only once, so giving up then would leave it a spinner for good.
+        if Task.isCancelled, thumbnailReads[index]?.isEmpty != false {
+            answerThumbnailRead(at: index, with: nil)
+            return nil
+        }
+
+        let image = await readThumbnail(at: index)
+        if let image { rememberThumbnail(image, at: index) }
+        answerThumbnailRead(at: index, with: image)
+        return image
+    }
+
+    private func readThumbnail(at index: Int) async -> CGImage? {
+        if await archive.knownPageSize(at: index) != nil {
+            return try? await archive.page(at: index, maxPixel: ImageDecoder.thumbnailPixels)
+        }
+        var data = peeked[index]
+        if data == nil { data = try? await archive.pageData(at: index) }
+        return data.flatMap(ImageDecoder.thumbnail(from:))
+    }
+
+    /// Takes one of the grid's few open reads, or waits its turn.
+    private func reserveThumbnailSlot() async {
+        if thumbnailSlotsInUse < Self.maxConcurrentThumbnailReads {
+            thumbnailSlotsInUse += 1
+            return
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            thumbnailSlotWaiters.append(continuation)
+        }
+    }
+
+    private func releaseThumbnailSlot() {
+        guard thumbnailSlotWaiters.isEmpty else {
+            // The slot is handed straight on, so the count stays as it is.
+            thumbnailSlotWaiters.removeFirst().resume()
+            return
+        }
+        thumbnailSlotsInUse -= 1
+    }
+
+    /// Answers everyone waiting on this page, joiners included, whether or not it was read.
+    private func answerThumbnailRead(at index: Int, with image: CGImage?) {
+        let waiters = thumbnailReads.removeValue(forKey: index) ?? []
+        for waiter in waiters { waiter.resume(returning: image) }
+    }
+
+    private func rememberThumbnail(_ image: CGImage, at index: Int) {
         thumbnails[index] = image
         thumbnailOrder.append(index)
         if thumbnailOrder.count > thumbnailCapacity {
             thumbnails[thumbnailOrder.removeFirst()] = nil
         }
-        return image
     }
 
     private func pagesToKeep(around index: Int, ahead: Int, behind: Int) -> [Int] {

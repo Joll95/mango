@@ -164,6 +164,14 @@ SpringBoard's and runningboardd's lines are.
 - Reading order is always page order. Right-to-left is done by flipping `layoutDirection` on the
   pager, never by reversing the page array — progress, prefetch and the slider stay in one
   coordinate system.
+- **A page's taps are `PageTapRecognizer`'s, never a simultaneous SwiftUI tap.** That one also
+  fired for short quick swipes, so swiping back on the forward edge went back and forward again;
+  and paired with a double tap it held every page turn for 350 ms. Edge taps now act on touch-up;
+  only the middle waits for a double tap (`PageTaps`, `PageTapsTests`).
+- **The pager turns pages through `ScrollViewReader`, and tells the engine only once it rests.** An
+  animated write to `scrollPosition` leaves SwiftUI pinned to that page: after any tap turn, the
+  next swipe went to its page and was pulled straight back. The binding is synced unanimated at
+  rest (a rotation returns to the page it names), and a flick left between pages is straightened.
 - `SpreadLayout` pairs pages like a printed book: cover alone, then 1-2, 3-4. A page wider than
   it is tall is a real double-page spread and takes the screen to itself, which re-syncs the
   pairing after it.
@@ -178,7 +186,14 @@ SpringBoard's and runningboardd's lines are.
   runs further is more likely a quiet or night panel, so that side is left whole. The trim flag
   is part of `PageLoader`'s cache key, like sizing. Paged reading only.
 - The page grid's thumbnails live in their own small cache in `PageLoader`, so browsing them
-  never evicts the pages being read. Page tints are display-only view modifiers.
+  never evicts the pages being read. A cell reads only while it's on screen — SwiftUI cancels a
+  cell's task as it scrolls away, and `PageLoader.thumbnail` checks that before touching the
+  connection, in the cell's own task — and no more than three cells read at once, because each one
+  is a whole page read on a connection that serialises its own I/O. Unbounded, a flick put the
+  page you then tapped behind every cell it scrolled past; swiping felt fine because those pages
+  had already been prefetched. A read already underway is never abandoned, and two asks for the
+  same page share one read. `PageGridTests` pins all of it. Page tints are display-only view
+  modifiers.
 
 ### Light novels
 

@@ -110,14 +110,14 @@ enum SpreadMode: String, Codable, CaseIterable, Sendable {
 
 /// Which way a zoomed page moves under your finger, on one axis.
 ///
-/// There is no right answer — a map pans one way, a photo drags the other — and the two axes
-/// genuinely pull in different directions: sideways feels like a pager, downwards feels like
-/// scrolling a document. So each axis is its own choice.
+/// Following the finger is how everything scrolls on iPad and iPhone, but some readers want an
+/// axis inverted, and the two axes pull in different directions: sideways feels like a pager,
+/// downwards like scrolling a document. So each axis is its own choice.
 enum PanDirection: String, Codable, CaseIterable, Sendable {
-    /// Drag right and you see what was off to the right. The page appears to move the
-    /// opposite way, like panning across a map.
+    /// Inverted: drag right and you see what was off to the right, so the page moves the
+    /// opposite way to the finger.
     case movesView
-    /// The page follows your finger, like sliding a photo around a table.
+    /// The page follows your finger, like scrolling anywhere on iPad and iPhone.
     case movesPage
 
     var title: String {
@@ -129,8 +129,8 @@ enum PanDirection: String, Codable, CaseIterable, Sendable {
 
     var explanation: String {
         switch self {
-        case .movesView: "Drag right to see what's off to the right, like panning across a map."
-        case .movesPage: "The page follows your finger, like sliding a photo around."
+        case .movesView: "Inverted: the page moves the other way, so dragging right shows what's off to the right."
+        case .movesPage: "The page follows your finger, like scrolling anywhere on iPad and iPhone."
         }
     }
 
@@ -144,12 +144,30 @@ struct PanAxes: Equatable, Sendable {
     var horizontal: PanDirection
     var vertical: PanDirection
 
-    /// Defaults land where Adam settled: sideways moves the view, downwards moves the page.
-    static let standard = PanAxes(horizontal: .movesView, vertical: .movesPage)
+    /// The page follows the finger both ways. Sideways used to be `.movesView`, chosen on manga
+    /// while the flipped layout mirrored the offset, so on screen it followed the finger there and
+    /// went against it only in left-to-right books. With the mirror cancelled, this is the setting
+    /// that keeps manga as it was and makes every other book match.
+    static let standard = PanAxes(horizontal: .movesPage, vertical: .movesPage)
+
+    /// The offset handed to `.offset(x:)`, for a book that reads `direction`.
+    ///
+    /// A flipped layout direction renders an x offset on the other side of the page, while a drag
+    /// reports the same translation whichever way the book reads. Cancelling the mirror here
+    /// is what makes each setting mean what its label says in both directions.
+    func offset(from committed: CGSize, translation: CGSize, direction: ReadingDirection) -> CGSize {
+        CGSize(width: committed.width + horizontal.sign * mirror(for: direction) * translation.width,
+               height: committed.height + vertical.sign * translation.height)
+    }
+
+    /// What SwiftUI does to an x offset for a book reading `direction`: -1 for manga, +1 otherwise.
+    /// A flipped direction mirrors the horizontal axis only, so the vertical sign stands as is.
+    func mirror(for direction: ReadingDirection) -> CGFloat {
+        direction == .rightToLeft ? -1 : 1
+    }
 
     func offset(from committed: CGSize, translation: CGSize) -> CGSize {
-        CGSize(width: committed.width + horizontal.sign * translation.width,
-               height: committed.height + vertical.sign * translation.height)
+        offset(from: committed, translation: translation, direction: .leftToRight)
     }
 }
 

@@ -27,7 +27,14 @@ struct ZoomableView<Content: View>: View {
     var active: Bool
     var locksZoom: Bool
     @Binding var retainedZoom: PageZoom
+    /// Changes when the reader double-taps. The pager decides what a double tap is, because only
+    /// it knows which taps turn the page.
+    var zoomToggles: Int
     @ViewBuilder var content: () -> Content
+
+    /// The pager flips this for manga, which mirrors an x offset but not a drag's translation;
+    /// `PanAxes` cancels the mirror.
+    @Environment(\.layoutDirection) private var layoutDirection
 
     @State private var scale: CGFloat = 1
     @State private var committedScale: CGFloat = 1
@@ -46,10 +53,10 @@ struct ZoomableView<Content: View>: View {
                 .contentShape(.rect)
                 .simultaneousGesture(magnification)
                 .simultaneousGesture(scale > Self.zoomThreshold ? pan(in: geometry.size) : nil)
-                .onTapGesture(count: 2) { toggleZoom() }
                 .animation(.snappy(duration: 0.2), value: scale)
                 .animation(.snappy(duration: 0.2), value: offset)
                 .onAppear { restore(in: geometry.size) }
+                .onChange(of: zoomToggles) { if active { toggleZoom() } }
                 .onChange(of: active) { _, _ in restore(in: geometry.size) }
                 .onChange(of: locksZoom) { _, locked in
                     guard active else { return }
@@ -96,9 +103,16 @@ struct ZoomableView<Content: View>: View {
     private func pan(in size: CGSize) -> some Gesture {
         DragGesture()
             .onChanged { value in
-                offset = clamp(panAxes.offset(from: committedOffset, translation: value.translation), in: size)
+                offset = clamp(panAxes.offset(from: committedOffset,
+                                             translation: value.translation,
+                                             direction: readingDirection),
+                               in: size)
             }
             .onEnded { _ in committedOffset = offset }
+    }
+
+    private var readingDirection: ReadingDirection {
+        layoutDirection == .rightToLeft ? .rightToLeft : .leftToRight
     }
 
     /// Keeps the page from being dragged off screen entirely.
