@@ -178,7 +178,14 @@ SpringBoard's and runningboardd's lines are.
   runs further is more likely a quiet or night panel, so that side is left whole. The trim flag
   is part of `PageLoader`'s cache key, like sizing. Paged reading only.
 - The page grid's thumbnails live in their own small cache in `PageLoader`, so browsing them
-  never evicts the pages being read. Page tints are display-only view modifiers.
+  never evicts the pages being read. A cell reads only while it's on screen — SwiftUI cancels a
+  cell's task as it scrolls away, and `PageLoader.thumbnail` checks that before touching the
+  connection, in the cell's own task — and no more than three cells read at once, because each one
+  is a whole page read on a connection that serialises its own I/O. Unbounded, a flick put the
+  page you then tapped behind every cell it scrolled past; swiping felt fine because those pages
+  had already been prefetched. A read already underway is never abandoned, and two asks for the
+  same page share one read. `PageGridTests` pins all of it. Page tints are display-only view
+  modifiers.
 
 ### Light novels
 
