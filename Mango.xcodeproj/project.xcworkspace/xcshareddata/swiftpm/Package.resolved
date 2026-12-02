@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vanities/AMSMB2.git",
       "state" : {
-        "revision" : "9519bd0fd6488a976de31733b325fb534020d6e9",
-        "version" : "4.0.4"
+        "revision" : "1496bdcef4de5ae85ffdf4877b80f0d621899a2a",
+        "version" : "4.0.5"
       }
     },
     {
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vanities/shelfkit.git",
       "state" : {
-        "revision" : "e29b0226ece14ea01c4ce56e40f11acb525a3af5",
-        "version" : "0.13.1"
+        "revision" : "107d675627faf4f1587b1055815fc48b6f3a1422",
+        "version" : "0.14.0"
       }
     }
   ],
