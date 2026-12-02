@@ -184,6 +184,8 @@ Share   media
 Folder  comics
 ```
 
+Type the share and folder, or fill in the host (and login) and tap **Choose Share and Folder…** to
+pick them from the NAS. Leave Username and Password empty for a share that allows guests.
 Credentials go in the Keychain, never in the library file. Test the connection before saving.
 
 ## Licence

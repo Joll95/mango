@@ -11,12 +11,12 @@ options:
 packages:
   AMSMB2:
     url: https://github.com/vanities/AMSMB2.git
-    exactVersion: 4.0.4
+    exactVersion: 4.0.5
   # Plumbing shared with Earmark (github.com/vanities/shelfkit). Pinned: move to a new tag
   # when it's been tested here, never automatically.
   ShelfKit:
     url: https://github.com/vanities/shelfkit.git
-    exactVersion: 0.13.1
+    exactVersion: 0.14.0
 
 settings:
   base:
