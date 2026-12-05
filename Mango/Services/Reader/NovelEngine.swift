@@ -261,7 +261,8 @@ final class NovelEngine {
     // MARK: Chrome
 
     func keepControlsAwake(for seconds: Double = 4.5) {
-        showsControls = true
+        // In an animation, as hiding is, or the iPad's status bar comes half a second late.
+        if !showsControls { withAnimation(.smooth(duration: 0.25)) { showsControls = true } }
         hideTask?.cancel()
         hideTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))

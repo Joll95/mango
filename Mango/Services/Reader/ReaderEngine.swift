@@ -158,7 +158,9 @@ final class ReaderEngine {
     /// Shows the controls and restarts the countdown to hiding them. Called on open and on
     /// every control interaction, so the chrome never vanishes mid-drag.
     func keepControlsAwake(for seconds: Double = 4.5) {
-        showsControls = true
+        // In an animation, as hiding is: shown without one, the controls came at once and the
+        // iPad's status bar (which comes with them) half a second later.
+        if !showsControls { withAnimation(.smooth(duration: 0.25)) { showsControls = true } }
         hideControlsTask?.cancel()
         hideControlsTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
