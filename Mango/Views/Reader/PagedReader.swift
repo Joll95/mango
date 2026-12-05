@@ -55,9 +55,11 @@ struct PagedReader: View {
                     if phase == .interacting || phase == .decelerating { pager.hasStraightened = false }
                     guard phase == .idle else { return }
                     commitPosition()
-                    // A turn through the proxy doesn't update the binding, and a rotation returns
-                    // to whatever page the binding names. At rest, unanimated: see below.
-                    if scrollPosition != pager.group { scrollPosition = pager.group }
+                    // A turn through the proxy leaves the binding on the page before it, and that's
+                    // left alone. Bringing it up to date here, at rest, made a swipe back to that
+                    // page jump to the turned-to page as it crossed halfway, coast to a stop between
+                    // the two, and get straightened onto the wrong one. SwiftUI puts the binding
+                    // right itself when the next swipe starts; rotation is handled below.
                     // A hard flick now and then leaves paging at rest between two pages. Once per
                     // touch, so a pager that can't be straightened isn't chased forever.
                     let width = context.geometry.containerSize.width
@@ -75,6 +77,12 @@ struct PagedReader: View {
                 // A hit-testable overlay on top of the pager would eat the swipe before the scroll
                 // view sees it; a recognizer on the pager itself is settled against the scroll.
                 .gesture(PageTapGesture(space: Self.space) { handleTap(at: $0, width: geometry.size.width) })
+                // A rotation returns to the page the binding names, which a tap turn leaves behind
+                // (see above), so the pager goes back to its own page.
+                .onChange(of: geometry.size.width) {
+                    guard let group = pager.group else { return }
+                    proxy.scrollTo(group, anchor: .center)
+                }
                 // The slider and tap-to-turn move the engine; the pager follows. Through the proxy,
                 // not by writing `scrollPosition`: an animated write leaves SwiftUI pinned to that
                 // page, and the next swipe went to its page and was pulled straight back.

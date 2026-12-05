@@ -170,8 +170,12 @@ SpringBoard's and runningboardd's lines are.
   only the middle waits for a double tap (`PageTaps`, `PageTapsTests`).
 - **The pager turns pages through `ScrollViewReader`, and tells the engine only once it rests.** An
   animated write to `scrollPosition` leaves SwiftUI pinned to that page: after any tap turn, the
-  next swipe went to its page and was pulled straight back. The binding is synced unanimated at
-  rest (a rotation returns to the page it names), and a flick left between pages is straightened.
+  next swipe went to its page and was pulled straight back. Our code never writes the binding
+  after a tap turn either, not even unanimated at rest: then a swipe back to the page before
+  jumped to the turned-to page as it crossed halfway, stopped between the two, and was
+  straightened onto the wrong one. SwiftUI corrects the binding itself when the next swipe
+  starts. A rotation would return to the stale page the binding names, so a width change scrolls
+  back to the pager's own page. A flick left between pages is straightened.
 - `SpreadLayout` pairs pages like a printed book: cover alone, then 1-2, 3-4. A page wider than
   it is tall is a real double-page spread and takes the screen to itself, which re-syncs the
   pairing after it.
