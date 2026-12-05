@@ -186,7 +186,7 @@ struct ReaderControls: View {
                 .tint(.white)
             }
             // Compact and monospaced so the capsule doesn't twitch as the number grows.
-            Text("\(engine.currentPage + 1) / \(engine.pageCount)")
+            Text("\(engine.shownPage + 1) / \(engine.pageCount)")
                 .font(.caption.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)

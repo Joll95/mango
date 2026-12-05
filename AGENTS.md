@@ -168,14 +168,17 @@ SpringBoard's and runningboardd's lines are.
   fired for short quick swipes, so swiping back on the forward edge went back and forward again;
   and paired with a double tap it held every page turn for 350 ms. Edge taps now act on touch-up;
   only the middle waits for a double tap (`PageTaps`, `PageTapsTests`).
-- **The pager turns pages through `ScrollViewReader`, and tells the engine only once it rests.** An
-  animated write to `scrollPosition` leaves SwiftUI pinned to that page: after any tap turn, the
-  next swipe went to its page and was pulled straight back. Our code never writes the binding
-  after a tap turn either, not even unanimated at rest: then a swipe back to the page before
-  jumped to the turned-to page as it crossed halfway, stopped between the two, and was
-  straightened onto the wrong one. SwiftUI corrects the binding itself when the next swipe
-  starts. A rotation would return to the stale page the binding names, so a width change scrolls
-  back to the pager's own page. A flick left between pages is straightened.
+- **The pager has no `scrollPosition` binding.** It turns pages through `ScrollViewReader` and
+  reads its page off the scroll offset while a finger moves it. SwiftUI scrolls back to the page
+  the binding names whenever the pager changes size, and no way of keeping it current held up:
+  an animated write pinned the pager (the next swipe was pulled straight back), an unanimated one
+  at rest made a swipe back jump to the written page, and left stale after a tap turn, the status
+  bar coming back with the controls (an iPad's pager is 32 pt shorter) put an earlier page on
+  screen under the right counter. SwiftUI also scrolls back to the proxy's last target on the
+  pager's next update, so at rest after a swipe the pager scrolls to where it is (or straightens
+  a flick left between pages) and tells the engine a runloop later. The engine hears only at
+  rest; the counter follows a swipe through `ReaderEngine.passingGroup`. A width change keeps the
+  offset, so it scrolls back to the pager's page.
 - `SpreadLayout` pairs pages like a printed book: cover alone, then 1-2, 3-4. A page wider than
   it is tall is a real double-page spread and takes the screen to itself, which re-syncs the
   pairing after it.

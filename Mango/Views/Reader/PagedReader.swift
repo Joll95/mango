@@ -15,9 +15,8 @@ struct PagedReader: View {
     var tapToTurn: Bool
     var panAxes: PanAxes
 
-    @State private var scrollPosition: Int?
-    /// Where the pager is, read as it stands now. A class because an `onChange` action's copy of
-    /// `scrollPosition` can be one update old, which is how a swipe came to be undone.
+    /// Where the pager is, read as it stands now. A class so every action sees the latest value,
+    /// not the copy it was handed one update ago.
     @State private var pager = PagerPosition()
     @State private var isZoomed = false
     @State private var taps = PageTaps()
@@ -49,25 +48,51 @@ struct PagedReader: View {
                     .scrollTargetLayout()
                 }
                 .scrollTargetBehavior(.paging)
-                .scrollPosition(id: $scrollPosition, anchor: .center)
-                .onScrollPhaseChange { _, phase, context in
+                // No `scrollPosition` binding. SwiftUI scrolls back to whatever page it names
+                // whenever the pager's size changes, and keeping it right was its own trouble: an
+                // animated write pinned the pager to that page, so the next swipe was pulled
+                // straight back, and an unanimated one at rest made a swipe back jump to the page
+                // it was written as. Left stale after a tap turn, the status bar coming back with
+                // the controls (the pager is 32 pt shorter) put the page before the turns on
+                // screen while the counter said otherwise. The page is read off the offset instead.
+                .onScrollGeometryChange(for: Int.self) { page(at: $0) } action: { _, page in
+                    // While a turn animates, the page is the one it's going to.
+                    guard pager.followsFinger else { return }
+                    pager.group = page
+                    engine.passingGroup = page
+                }
+                .onScrollPhaseChange { old, phase, context in
                     pager.isMoving = phase != .idle
-                    if phase == .interacting || phase == .decelerating { pager.hasStraightened = false }
+                    pager.followsFinger = phase == .interacting || phase == .decelerating
+                    if pager.followsFinger { pager.hasStraightened = false }
                     guard phase == .idle else { return }
-                    commitPosition()
-                    // A turn through the proxy leaves the binding on the page before it, and that's
-                    // left alone. Bringing it up to date here, at rest, made a swipe back to that
-                    // page jump to the turned-to page as it crossed halfway, coast to a stop between
-                    // the two, and get straightened onto the wrong one. SwiftUI puts the binding
-                    // right itself when the next swipe starts; rotation is handled below.
-                    // A hard flick now and then leaves paging at rest between two pages. Once per
-                    // touch, so a pager that can't be straightened isn't chased forever.
+                    guard old == .interacting || old == .decelerating else {
+                        commitPosition()
+                        return
+                    }
+                    let group = page(at: context.geometry)
+                    pager.group = group
+                    // The pager's next update scrolls back to the proxy's last target: after a
+                    // tap turn and a swipe back, telling the engine brought the turned-to page
+                    // straight back. So the target becomes the page the swipe ended on, and the
+                    // engine hears of it once that has gone through.
+                    // A hard flick now and then leaves paging at rest between two pages, which
+                    // the same scroll straightens. Once per touch, so a pager that can't be
+                    // straightened isn't chased forever.
                     let width = context.geometry.containerSize.width
                     let pages = context.geometry.contentOffset.x / max(width, 1)
-                    if let group = pager.group, !pager.hasStraightened, abs(pages - pages.rounded()) * width > 1 {
-                        pager.hasStraightened = true
-                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { proxy.scrollTo(group, anchor: .center) }
+                    let between = abs(pages - pages.rounded()) * width > 1
+                    if !between || !pager.hasStraightened {
+                        pager.hasStraightened = between
+                        withAnimation(between && !reduceMotion ? .smooth(duration: 0.2) : nil) {
+                            proxy.scrollTo(group, anchor: .center)
+                        }
                     }
+                    Task { commitPosition() }
+                }
+                .onAppear {
+                    pager.group = engine.groupIndex
+                    proxy.scrollTo(engine.groupIndex, anchor: .center)
                 }
                 .accessibilityIdentifier("ComicPager")
                 .scrollIndicators(.hidden)
@@ -77,23 +102,16 @@ struct PagedReader: View {
                 // A hit-testable overlay on top of the pager would eat the swipe before the scroll
                 // view sees it; a recognizer on the pager itself is settled against the scroll.
                 .gesture(PageTapGesture(space: Self.space) { handleTap(at: $0, width: geometry.size.width) })
-                // A rotation returns to the page the binding names, which a tap turn leaves behind
-                // (see above), so the pager goes back to its own page.
+                // A rotation keeps the offset, which is a different page at the new width.
                 .onChange(of: geometry.size.width) {
                     guard let group = pager.group else { return }
                     proxy.scrollTo(group, anchor: .center)
                 }
-                // The slider and tap-to-turn move the engine; the pager follows. Through the proxy,
-                // not by writing `scrollPosition`: an animated write leaves SwiftUI pinned to that
-                // page, and the next swipe went to its page and was pulled straight back.
+                // The slider and tap-to-turn move the engine; the pager follows.
                 .onChange(of: engine.groupIndex) { _, new in
                     guard pager.group != new else { return }
                     pager.group = new
-                    if reduceMotion {
-                        scrollPosition = new // no animation, so no idle to sync the binding at
-                    } else {
-                        withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo(new, anchor: .center) }
-                    }
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { proxy.scrollTo(new, anchor: .center) }
                 }
             }
         }
@@ -102,23 +120,21 @@ struct PagedReader: View {
         // keeping it would shrink each page and expose its neighbor after a turn.
         .ignoresSafeArea(.container, edges: .horizontal)
         .coordinateSpace(.named(Self.space))
-        .onAppear {
-            pager.group = engine.groupIndex
-            scrollPosition = engine.groupIndex
-        }
         .onDisappear { pendingTap?.cancel() }
-        // The other way: scrolling drives the engine.
-        .onChange(of: scrollPosition) { _, new in
-            guard let new else { return }
-            pager.group = new
-            if !pager.isMoving { commitPosition() }
-        }
+    }
+
+    /// The page in the middle of the pager. The offset runs in reading order whichever way the
+    /// book reads, because the pager's layout direction is flipped, not its pages.
+    private func page(at geometry: ScrollGeometry) -> Int {
+        let page = Int((geometry.contentOffset.x / max(geometry.containerSize.width, 1)).rounded())
+        return min(max(page, 0), engine.groups.count)
     }
 
     /// Tells the engine where the pager came to rest. Never mid-flight: the engine's change
     /// rebuilds this view while the scroll's own new position isn't settled, and SwiftUI then
     /// scrolls back to the old one — the page turned and turned straight back.
     private func commitPosition() {
+        engine.passingGroup = nil
         guard let group = pager.group else { return }
         // Landing on the trailing slot means "past the last page", not "page N+1".
         guard group < engine.groups.count else {
@@ -132,6 +148,8 @@ struct PagedReader: View {
     private final class PagerPosition {
         var group: Int?
         var isMoving = false
+        /// A finger is swiping it, or it's coasting from one: the offset says where it is.
+        var followsFinger = false
         var hasStraightened = false
     }
 

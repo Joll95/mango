@@ -20,6 +20,9 @@ final class ReaderEngine {
     private(set) var openError: String?
     /// Which page group (page or spread) is on screen.
     var groupIndex = 0 { didSet { onGroupChanged() } }
+    /// The group a swipe has carried the pager to, before it comes to rest and becomes
+    /// `groupIndex`. Only the counter shows it, so it keeps up with a run of quick swipes.
+    var passingGroup: Int?
     private(set) var groups: [[Int]] = []
     private(set) var widePages: Set<Int> = []
 
@@ -175,6 +178,12 @@ final class ReaderEngine {
 
     /// The page the reader is actually looking at — the first of the group.
     var currentPage: Int { groups.indices.contains(groupIndex) ? (groups[groupIndex].first ?? 0) : 0 }
+
+    /// The page for the counter: where a swipe has got to, else the current page.
+    var shownPage: Int {
+        guard let group = passingGroup, groups.indices.contains(group) else { return currentPage }
+        return groups[group].first ?? 0
+    }
 
     var progressFraction: Double {
         pageCount > 1 ? Double(currentPage) / Double(pageCount - 1) : 0
