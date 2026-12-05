@@ -23,8 +23,8 @@ struct PagedReader: View {
     @State private var taps = PageTaps()
     /// A middle tap waiting to see whether it's half of a double tap.
     @State private var pendingTap: Task<Void, Never>?
-    /// Bumped by each double tap; the page on screen answers it.
-    @State private var zoomToggles = 0
+    /// Bumped by each double tap, with where it landed; the page on screen zooms in around it.
+    @State private var zoomToggle = ZoomToggle()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let space = "mango.pager"
@@ -133,7 +133,7 @@ struct PagedReader: View {
     private func spread(_ group: [Int], active: Bool) -> some View {
         ZoomableView(resetToken: group, panAxes: panAxes, isZoomed: $isZoomed,
                      active: active, locksZoom: engine.locksZoom, retainedZoom: $engine.retainedZoom,
-                     zoomToggles: zoomToggles) {
+                     zoomToggle: zoomToggle) {
             if group.count == 1 {
                 PageImageView(index: group[0], engine: engine, fit: fit)
             } else {
@@ -186,7 +186,7 @@ struct PagedReader: View {
         case .turn(let towardsLeft):
             engine.turn(towardsLeft: towardsLeft)
         case .zoom:
-            zoomToggles += 1
+            zoomToggle = ZoomToggle(count: zoomToggle.count + 1, location: location)
         case .awaitSecondTap:
             pendingTap = Task {
                 try? await Task.sleep(for: .seconds(PageTaps.doubleTapInterval))
